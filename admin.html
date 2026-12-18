@@ -19,6 +19,8 @@ input:focus{border-color:var(--gold)}
 .btn{font:inherit;font-weight:700;font-size:1.05rem;border:0;border-radius:12px;padding:12px 18px;cursor:pointer;color:#1A0B3B;background:linear-gradient(135deg,#F3DFA4,#C99A3A)}
 .btn.g{background:transparent;color:var(--ink);border:2px solid var(--line)}
 .err{color:var(--bad);min-height:1.7em;font-weight:700}
+.ok{color:var(--gold);font-weight:700;margin:0 0 10px}
+.two{display:flex;gap:10px;flex-wrap:wrap}
 .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
 .bar input{flex:1;min-width:200px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
@@ -43,7 +45,14 @@ td.notes{white-space:pre-wrap;min-width:260px}
     <label for="lm">الإيميل</label><input id="lm" type="email" autocomplete="username" dir="ltr">
     <label for="lp">كلمة السر</label><input id="lp" type="password" autocomplete="current-password" dir="ltr">
     <p class="err" id="le"></p>
-    <button class="btn" onclick="login()">دخول</button>
+    <p class="ok" id="lok"></p>
+    <div class="two"><button class="btn" onclick="login()">دخول</button><button class="btn g" onclick="forgot()">نسيت كلمة المرور</button></div>
+  </div>
+  <div id="newpw" class="card" style="max-width:440px" hidden>
+    <p class="mut" style="margin:0">اكتب كلمة سر جديدة لحسابك. احفظها، وبيها تدخل المرات الجاية.</p>
+    <label for="np">كلمة السر الجديدة</label><input id="np" type="password" autocomplete="new-password" dir="ltr">
+    <p class="err" id="ne"></p>
+    <button class="btn" onclick="setPw()">حفظ ودخول</button>
   </div>
   <div id="panel" hidden>
     <div class="bar"><input id="q" type="search" placeholder="بحث بالاسم أو رقم الشهادة" dir="auto"><button class="btn g" onclick="load()">تحديث</button><button class="btn" onclick="csv()">تنزيل Excel (CSV)</button><button class="btn g" onclick="logout()">خروج</button></div>
@@ -60,7 +69,16 @@ let AU=(()=>{try{return JSON.parse(localStorage.getItem('pmx-auth')||'null')}cat
 const auSave=a=>{AU=a;try{a?localStorage.setItem('pmx-auth',JSON.stringify(a)):localStorage.removeItem('pmx-auth')}catch(e){}};
 async function auTok(g,b){const r=await fetch(SB+'/auth/v1/token?grant_type='+g,{method:'POST',headers:{apikey:SBK,'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw new Error('login');auSave({t:j.access_token,r:j.refresh_token,e:Date.now()+(j.expires_in-60)*1000});return AU}
 async function tok(){if(!AU)return null;if(Date.now()>AU.e){try{await auTok('refresh_token',{refresh_token:AU.r})}catch(e){auSave(null);return null}}return AU.t}
-function view(){$('#login').hidden=!!AU;$('#panel').hidden=!AU}
+const HERE=location.origin+location.pathname;let REC=null,HERR='';
+(()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.get('access_token')&&h.get('type')=='recovery'){REC={t:h.get('access_token'),r:h.get('refresh_token'),x:+h.get('expires_in')||3600};history.replaceState(null,'',HERE)}else if(h.get('error_description')){HERR='الرابط انتهى أو استُعمل قبل. اطلب رابط جديد.';history.replaceState(null,'',HERE)}})();
+function view(){$('#newpw').hidden=!REC;$('#login').hidden=!!AU||!!REC;$('#panel').hidden=!AU||!!REC;if(HERR){$('#le').textContent=HERR;HERR=''}}
+async function forgot(){const e=$('#lm').value.trim();$('#le').textContent='';$('#lok').textContent='';if(!e)return $('#le').textContent='اكتب الإيميل أول، وبعدها اضغط «نسيت كلمة المرور»';
+ const r=await fetch(SB+'/auth/v1/recover?redirect_to='+encodeURIComponent(HERE),{method:'POST',headers:{apikey:SBK,'Content-Type':'application/json'},body:JSON.stringify({email:e})}).catch(()=>null);
+ if(r&&r.ok)$('#lok').textContent='لو الإيميل صحيح، وصلك عليه رابط. افتحه وحط كلمة سر جديدة. شوف كذلك في Spam.';else $('#le').textContent=r&&r.status==429?'استنى شوية وجرّب مرة ثانية.':'ما انبعتش. تأكد من النت وجرّب.'}
+async function setPw(){const p=$('#np').value;$('#ne').textContent='';if(p.length<6)return $('#ne').textContent='كلمة السر 6 حروف أو أكثر';
+ const r=await fetch(SB+'/auth/v1/user',{method:'PUT',headers:{apikey:SBK,Authorization:'Bearer '+REC.t,'Content-Type':'application/json'},body:JSON.stringify({password:p})}).catch(()=>null);
+ if(!r||!r.ok){const j=r?await r.json().catch(()=>({})):{};return $('#ne').textContent='ما تغيّرتش: '+(j.msg||j.error_description||(r?r.status:'ما فيش نت'))}
+ auSave({t:REC.t,r:REC.r,e:Date.now()+(REC.x-60)*1000});REC=null;$('#np').value='';view();load()}
 async function login(){const e=$('#lm').value.trim(),p=$('#lp').value;$('#le').textContent='';if(!e||!p)return $('#le').textContent='اكتب الإيميل وكلمة السر';
  try{await auTok('password',{email:e,password:p});$('#lp').value='';view();load()}catch(x){$('#le').textContent='الإيميل أو كلمة السر غلط'}}
 function logout(){const t=AU?.t;auSave(null);if(t)fetch(SB+'/auth/v1/logout',{method:'POST',headers:{apikey:SBK,Authorization:'Bearer '+t}}).catch(()=>{});view()}
@@ -76,7 +94,7 @@ function csv(){const cell=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;retu
  const t='﻿'+[['التاريخ','الاسم','التقييم','الملاحظات','رقم الشهادة'],...LIST.map(x=>[when(x.created_at),x.name,x.rating,x.notes,x.cert_no])].map(r=>r.map(cell).join(',')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv;charset=utf-8'}));a.download='pharmedex-certificates.csv';a.click()}
 $('#q').addEventListener('input',draw);$('#lp').addEventListener('keydown',e=>{if(e.key=='Enter')login()});
-view();if(AU)load();
+view();if(AU&&!REC)load();
 </script>
 </body>
 </html>
